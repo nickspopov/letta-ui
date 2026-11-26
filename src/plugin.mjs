@@ -21,6 +21,7 @@ import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { generatePalace, palacePath } from "./palace.mjs";
 
 const CHANNEL_ID = "webui";
 const PUBLIC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../public");
@@ -544,6 +545,25 @@ function createWebUiAdapter(account) {
     if (chat.paused && !/^\/\w/.test(text.trim())) return sendJson(res, 409, { error: "this chat is paused; send /resume first" });
     if (!adapter.onMessage) return sendJson(res, 503, { error: "channel not wired yet" });
 
+    // /palace is a TUI command Letta doesn't offer to channels: build the same
+    // Memory Palace snapshot here and answer with a link to it.
+    if (text.trim().toLowerCase() === "/palace" && !(Array.isArray(body.attachments) && body.attachments.length)) {
+      const entry = record({ chatId, role: "user", text: text.trim(), media: [] });
+      sendJson(res, 200, { ok: true, id: entry.id });
+      try {
+        const file = await generatePalace(app, chat.agentId, chat.conversationId);
+        record({
+          chatId,
+          role: "system",
+          text: `Memory Palace generated: ${file}`,
+          media: [{ url: `/palace/${encodeURIComponent(chat.agentId)}?v=${Date.now()}`, name: "Memory Palace", mime: "text/html", kind: "file", size: statSync(file).size }],
+        });
+      } catch (err) {
+        record({ chatId, role: "system", text: `/palace failed: ${err?.message ?? err}` });
+      }
+      return;
+    }
+
     const attachments = [];
     const shown = [];
     for (const a of Array.isArray(body.attachments) ? body.attachments : []) {
@@ -660,6 +680,28 @@ function createWebUiAdapter(account) {
         return;
       }
       if (req.method === "POST" && p === "/api/send") return await handleSend(req, res);
+      if (req.method === "GET" && /^\/palace\/[\w%.\-]+$/.test(p)) {
+        const agentId = decodeURIComponent(p.slice("/palace/".length));
+        if (!/^[\w.\-]+$/.test(agentId)) return res.writeHead(400).end();
+        if (!listChats().some((c) => c.agentId === agentId)) return res.writeHead(404).end("not found");
+        // Letta's own generated page: its inline scripts must run, but in an
+        // opaque origin so it can't drive this UI's API.
+        const file = palacePath(agentId);
+        let html;
+        try {
+          html = readFileSync(file);
+        } catch {
+          return res.writeHead(404).end("no palace yet: send /palace in a chat of this agent");
+        }
+        res.writeHead(200, {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          "content-security-policy": "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox",
+          "x-content-type-options": "nosniff",
+          "content-length": html.length,
+        });
+        return res.end(html);
+      }
       for (const [prefix, dir] of [["/media/", store.mediaDir], ["/uploads/", store.uploadsDir]]) {
         if (req.method === "GET" && p.startsWith(prefix)) {
           const file = resolve(dir, decodeURIComponent(p.slice(prefix.length)));

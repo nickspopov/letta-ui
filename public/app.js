@@ -16,7 +16,7 @@ const cmdMenu = $("#cmd-menu");
 const palette = $("#palette");
 
 // Channel slash commands Letta Code handles before the agent sees the message
-// (src/channels/command-surface.ts).
+// (src/channels/command-surface.ts). /palace is handled by our server (src/palace.mjs).
 const COMMANDS = [
   ["cancel", "Cancel the in-progress agent turn"],
   ["status", "Show this chat's channel connection status"],
@@ -29,6 +29,7 @@ const COMMANDS = [
   ["help", "Show channel usage guidance"],
   ["chat", "Show the Letta web chat link for this route"],
   ["feedback", "Send feedback about Letta Code"],
+  ["palace", "Open the Memory Palace (snapshot of this agent's memory)"],
 ];
 
 // current view: { agentId, conversationId, chatId|null, title, archived }
